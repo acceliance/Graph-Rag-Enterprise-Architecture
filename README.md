@@ -88,7 +88,7 @@ wslc version
 .\scripts\wslc.ps1
 ```
 
-`wslc` has no Compose support yet, so this script starts the four containers of [`docker-compose.yaml`](docker-compose.yaml) one by one with `wslc container run`, with the same images, secrets and volumes. Stop them with `.\scripts\wslc.ps1 Stop`; pull newer images with `.\scripts\wslc.ps1 Update`. The full procedure (memory settings, proxy, the individual `wslc` commands, differences from Compose) is in [`DEPLOY.md` §2a](DEPLOY.md#2a-windows-without-docker-desktop-wsl-containers-wslc).
+`wslc` has no Compose support yet, so this script starts the four containers of [`docker-compose.yaml`](docker-compose.yaml) one by one with `wslc container run`, with the same images, secrets and volumes. Stop them with `.\scripts\wslc.ps1 Stop`; pull newer images with `.\scripts\wslc.ps1 Update`. Alternatively, `.\wslc-up.ps1` (waits for each container to be healthy; `-Port 8090` if 8080 is taken, `-Pull` to refresh images) and `.\wslc-down.ps1` (stops the containers, keeps `./data`) start and stop the same stack from the repository root. The full procedure (memory settings, proxy, the individual `wslc` commands, differences from Compose) is in [`DEPLOY.md` §2a](DEPLOY.md#2a-windows-without-docker-desktop-wsl-containers-wslc).
 
 ## The model
 
