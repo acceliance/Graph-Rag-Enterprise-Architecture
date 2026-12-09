@@ -59,7 +59,8 @@ if (-not (Test-Path .env)) {
 
 $envMap = @{}
 Get-Content .env | ForEach-Object {
-    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') { $envMap[$Matches[1]] = $Matches[2].Trim() }
+    # A " #" ends the value, as for docker compose ("KEY=   # comment" is empty).
+    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') { $envMap[$Matches[1]] = ($Matches[2] -replace '(^|\s+)#.*$', '').Trim() }
 }
 if (-not $envMap['NEO4J_PASSWORD']) { Fail "NEO4J_PASSWORD is empty in .env." }
 if (-not $envMap['QDRANT_API_KEY'])  { Fail "QDRANT_API_KEY is empty in .env." }
@@ -67,6 +68,40 @@ if ($envMap['NEO4J_PASSWORD'] -match '[\$`"\\]') { Fail 'NEO4J_PASSWORD must not
 if (-not $envMap['GRAPHRAG_API_IMAGE'] -or -not $envMap['GRAPHRAG_WEB_IMAGE']) { Fail "GRAPHRAG_API_IMAGE / GRAPHRAG_WEB_IMAGE are not set in .env." }
 if (($envMap['AUTH_COOKIE_SECURE'] -eq $null) -or ($envMap['AUTH_COOKIE_SECURE'] -eq 'true')) {
     Write-Host "    AUTH_COOKIE_SECURE=true: the site must be served over HTTPS (reverse-proxy\). Set false for an HTTP pilot."
+}
+
+# ---------------------------------------------------------------------------
+# AUTH_MODE=keycloak: settings check, secrets generated when empty
+# ---------------------------------------------------------------------------
+function Set-EnvValue($key, $value) {
+    $text = [IO.File]::ReadAllText((Join-Path $Root '.env'))
+    if ($text -match "(?m)^$key=") { $text = $text -replace "(?m)^$key=.*$", "$key=$value" }
+    else { if (-not $text.EndsWith("`n")) { $text += "`n" }; $text += "$key=$value`n" }
+    [IO.File]::WriteAllText((Join-Path $Root '.env'), $text, (New-Object Text.UTF8Encoding($false)))
+    $script:envMap[$key] = $value
+}
+if ($envMap['AUTH_MODE'] -eq 'keycloak') {
+    if (-not $envMap['GRAPHRAG_PUBLIC_URL']) { Fail "AUTH_MODE=keycloak needs GRAPHRAG_PUBLIC_URL in .env (e.g. https://graphrag.example.com)." }
+    $profiles = @(($envMap['COMPOSE_PROFILES'] -split ',') | ForEach-Object { $_.Trim() })
+    if (-not ($profiles -contains 'federated' -and $profiles -contains 'keycloak')) { Fail "AUTH_MODE=keycloak needs COMPOSE_PROFILES=federated,keycloak in .env." }
+    if ($envMap.ContainsKey('KEYCLOAK_MFA')) {
+        Fail "KEYCLOAK_MFA is removed: MFA is decided in Graph-RAG (Administration > MFA) and enforced by Keycloak. Delete the line from .env (see docs/users-and-mfa.md)."
+    }
+    $newServiceSecret = -not $envMap['KEYCLOAK_SERVICE_SECRET']
+    foreach ($v in 'KEYCLOAK_DB_PASSWORD', 'OAUTH2_CLIENT_SECRET', 'OAUTH2_COOKIE_SECRET', 'KEYCLOAK_SERVICE_SECRET') {
+        if (-not $envMap[$v]) { Set-EnvValue $v (New-Secret); Write-Host "    $v generated in .env" }
+    }
+    # The service account (MFA enforced by Keycloak) is created on a start with the admin password.
+    if ($newServiceSecret -and (Test-Path 'data\keycloak-db') -and -not $envMap['KEYCLOAK_ADMIN_PASSWORD']) {
+        Warn "KEYCLOAK_SERVICE_SECRET is new: set KEYCLOAK_ADMIN_PASSWORD (the Keycloak administrator's) in .env for one start so that Keycloak creates the service account graphrag-admin, then empty it again."
+    }
+    # The Keycloak administrator is created on the first start only (empty database).
+    if (-not (Test-Path 'data\keycloak-db') -and -not $envMap['KEYCLOAK_ADMIN_PASSWORD']) {
+        Set-EnvValue 'KEYCLOAK_ADMIN_PASSWORD' (New-Secret)
+        $kcAdmin = $envMap['KEYCLOAK_ADMIN']; if (-not $kcAdmin) { $kcAdmin = 'admin' }
+        Write-Host "    KEYCLOAK_ADMIN_PASSWORD generated in .env (Keycloak user $kcAdmin); empty it after the first start."
+    }
+    if (-not (Test-Path 'data\keycloak-db')) { New-Item -ItemType Directory -Force 'data\keycloak-db' | Out-Null }
 }
 
 # ---------------------------------------------------------------------------
@@ -106,5 +141,12 @@ if ($status -ne 'healthy') {
 $bind = $envMap['GRAPHRAG_HTTP_BIND']; if (-not $bind -or $bind -eq '0.0.0.0') { $bind = 'localhost' }
 $port = $envMap['GRAPHRAG_HTTP_PORT']; if (-not $port) { $port = '8080' }
 Step "Graph-RAG is up:  http://${bind}:${port}"
-Write-Host "    First visit: create the administrator account, then Admin > AI settings, then Model."
+if ($envMap['AUTH_MODE'] -eq 'keycloak') {
+    $kcPort = $envMap['KEYCLOAK_ADMIN_PORT']; if (-not $kcPort) { $kcPort = '8180' }
+    Write-Host "    Sign-in: $($envMap['GRAPHRAG_PUBLIC_URL']) (Keycloak). Create people in the admin console,"
+    Write-Host "    http://127.0.0.1:$kcPort/auth/admin > realm graphrag > Users (see DEPLOY.md)."
+    Write-Host "    The first person to sign in becomes the Graph-RAG administrator."
+} else {
+    Write-Host "    First visit: create the administrator account, then Admin > AI settings, then Model."
+}
 Write-Host "    Model: model\enterprise-architecture-model.json. Sample PDFs: samples\source-docs\. Profile: samples\profiles\ (see samples\README.md)."

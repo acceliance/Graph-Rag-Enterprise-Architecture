@@ -8,6 +8,10 @@ name: graphrag
 #     graphrag-api   FastAPI (compiled image)   internal network only
 #     neo4j          facts (typed graph)        internal network only
 #     qdrant         evidence (vectors)         internal network only
+#  Optional, by compose profile (COMPOSE_PROFILES in .env):
+#     oauth2-proxy   OIDC sign-in sidecar       profile `federated`
+#     keycloak       identity provider          profile `keycloak` (AUTH_MODE=keycloak)
+#     keycloak-db    its Postgres               internal; Keycloak admin on 127.0.0.1 only
 #
 #  Usage (see README.md):
 #     cp .env.example .env      # then set NEO4J_PASSWORD and QDRANT_API_KEY
@@ -147,8 +151,18 @@ services:
       - A2A_ENABLED=${A2A_ENABLED:-}
       - A2A_PUBLIC_URL=${A2A_PUBLIC_URL:-}
 
-      # Authentication mode (same value as graphrag-web): standalone | office365 | google | azure
+      # Authentication mode (same value as graphrag-web): standalone | office365 | google | keycloak | azure
       - AUTH_MODE=${AUTH_MODE:-standalone}
+      # AUTH_MODE=keycloak: sign-out also ends the Keycloak session, then comes back here
+      - GRAPHRAG_PUBLIC_URL=${GRAPHRAG_PUBLIC_URL:-}
+      - KEYCLOAK_REALM=${KEYCLOAK_REALM:-graphrag}
+      - OAUTH2_CLIENT_ID=${OAUTH2_CLIENT_ID:-}
+      # Admin ▸ Users links to the Keycloak admin console (host only, never public)
+      - KEYCLOAK_ADMIN_URL=http://127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8180}/auth
+      # AUTH_MODE=keycloak: MFA decided in Graph-RAG (Admin ▸ MFA, My security), enforced by
+      # Keycloak through its admin API with the service account graphrag-admin; empty = managed in Keycloak
+      - KEYCLOAK_URL=http://graphrag-keycloak:8080/auth
+      - KEYCLOAK_SERVICE_SECRET=${KEYCLOAK_SERVICE_SECRET:-}
       # OAuth on /mcp, /a2a and /public (resource server); MCP_OAUTH_ISSUER empty => keys only
       - MCP_OAUTH_ISSUER=${MCP_OAUTH_ISSUER:-}
       - MCP_OAUTH_AUDIENCE=${MCP_OAUTH_AUDIENCE:-}
@@ -192,10 +206,12 @@ services:
       - "${GRAPHRAG_HTTP_BIND:-0.0.0.0}:${GRAPHRAG_HTTP_PORT:-8080}:80"
     environment:
       - GRAPHRAG_API_UPSTREAM=http://graphrag-api:8000
-      # standalone | office365 | google | azure (picks the nginx template)
+      # standalone | office365 | google | keycloak | azure (picks the nginx template)
       - AUTH_MODE=${AUTH_MODE:-standalone}
-      # oauth2-proxy sidecar, used by office365 / google only
+      # oauth2-proxy sidecar, used by office365 / google / keycloak only
       - OAUTH2_PROXY_UPSTREAM=http://graphrag-oauth2-proxy:4180
+      # AUTH_MODE=keycloak: its sign-in pages are served under /auth
+      - KEYCLOAK_UPSTREAM=http://graphrag-keycloak:8080
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:80/"]
       interval: 30s
@@ -211,7 +227,7 @@ services:
     networks:
       - graphrag-net
 
-  # ── 5. oauth2-proxy — OIDC sign-in, AUTH_MODE=office365|google only ──────────
+  # ── 5. oauth2-proxy — OIDC sign-in, AUTH_MODE=office365|google|keycloak ─────
   #    Started only with the `federated` profile: COMPOSE_PROFILES=federated in
   #    .env (or docker compose --profile federated up -d). Internal: nginx calls it.
   oauth2-proxy:
@@ -239,6 +255,100 @@ services:
       - OAUTH2_PROXY_COOKIE_SECRET=${OAUTH2_COOKIE_SECRET:-}
       - OAUTH2_PROXY_REDIRECT_URL=${OAUTH2_REDIRECT_URL:-}
       - OAUTH2_PROXY_SCOPE=${OAUTH2_SCOPE:-openid email profile}
+      # AUTH_MODE=keycloak: the browser signs in at the public URL, the sidecar
+      # redeems the code and reads the keys inside the network (no discovery).
+      - OAUTH2_PROXY_SKIP_OIDC_DISCOVERY=${OAUTH2_SKIP_OIDC_DISCOVERY:-false}
+      - OAUTH2_PROXY_LOGIN_URL=${OAUTH2_LOGIN_URL:-}
+      - OAUTH2_PROXY_REDEEM_URL=${OAUTH2_REDEEM_URL:-}
+      - OAUTH2_PROXY_OIDC_JWKS_URL=${OAUTH2_OIDC_JWKS_URL:-}
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    networks:
+      - graphrag-net
+
+  # ── 6. Keycloak — identity provider without a Microsoft / Google tenant ─────
+  #    AUTH_MODE=keycloak, COMPOSE_PROFILES=federated,keycloak in .env.
+  #    Its sign-in pages are served by graphrag-web under ${GRAPHRAG_PUBLIC_URL}/auth
+  #    (the issuer of every token is ${GRAPHRAG_PUBLIC_URL}/auth/realms/graphrag).
+  #    Admin console on the host only: http://127.0.0.1:8180/auth/admin (SSH
+  #    tunnel from your workstation on a server). The realm `graphrag` comes from
+  #    keycloak/realm-graphrag.json on the FIRST start only.
+  keycloak-db:
+    image: postgres:${KEYCLOAK_DB_TAG:-16.6-alpine}
+    container_name: graphrag-keycloak-db
+    profiles: ["keycloak"]
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=keycloak
+      - POSTGRES_USER=keycloak
+      - POSTGRES_PASSWORD=${KEYCLOAK_DB_PASSWORD:-}
+    volumes:
+      - ./data/keycloak-db:/var/lib/postgresql/data   # people, passwords, authenticators
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    networks:
+      - graphrag-net
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_TAG:-26.4.7}
+    container_name: graphrag-keycloak
+    profiles: ["keycloak"]
+    restart: unless-stopped
+    # keycloak/start.sh: drops the bootstrap admin once its password is emptied,
+    # and on the first start keeps the master realm's sign-in on 127.0.0.1.
+    entrypoint: ["/bin/bash", "/opt/graphrag/start.sh"]
+    command: ["start", "--import-realm"]
+    environment:
+      - KC_DB=postgres
+      - KC_DB_URL=jdbc:postgresql://graphrag-keycloak-db:5432/keycloak
+      - KC_DB_USERNAME=keycloak
+      - KC_DB_PASSWORD=${KEYCLOAK_DB_PASSWORD:-}
+      - KC_HOSTNAME=${GRAPHRAG_PUBLIC_URL:-http://localhost:8080}/auth
+      - KC_HOSTNAME_ADMIN=http://127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8180}/auth
+      # oauth2-proxy and the API fetch tokens and keys at http://graphrag-keycloak:8080
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
+      - KC_HTTP_ENABLED=true
+      - KC_HTTP_RELATIVE_PATH=/auth
+      - KC_PROXY_HEADERS=xforwarded
+      - KC_HEALTH_ENABLED=true
+      - KC_CACHE=local                   # one node: no cluster discovery at start-up
+      - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN:-admin}
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:-}
+      # keycloak/start.sh: creates the browser-mfa flow (bound from Admin ▸ MFA, not here) and, with
+      # this secret, the service account graphrag-admin the API uses to enforce MFA (secret realigned)
+      - GRAPHRAG_KEYCLOAK_SERVICE_SECRET=${KEYCLOAK_SERVICE_SECRET:-}
+      # ... and no second sign-in to set up / reset one's authenticator within this many seconds
+      - GRAPHRAG_KEYCLOAK_AIA_MAX_AGE=${KEYCLOAK_AIA_MAX_AGE:-43200}
+      # ... and redirect URIs added to the graphrag-mcp client if missing (space-separated; default: ChatGPT callback)
+      - GRAPHRAG_KEYCLOAK_MCP_REDIRECT_URIS=${KEYCLOAK_MCP_REDIRECT_URIS:-https://chatgpt.com/connector_platform_oauth_redirect}
+      # ... and self-registration (RFC 7591) for clients whose redirect URIs are on these hosts, e.g. chatgpt.com; empty = refused
+      - GRAPHRAG_KEYCLOAK_DCR_TRUSTED_HOSTS=${KEYCLOAK_DCR_TRUSTED_HOSTS:-}
+      # Substituted in the imported realm file
+      - GRAPHRAG_PUBLIC_URL=${GRAPHRAG_PUBLIC_URL:-http://localhost:8080}
+      - OAUTH2_CLIENT_SECRET=${OAUTH2_CLIENT_SECRET:-}
+      - JAVA_OPTS_KC_HEAP=-Xms256m -Xmx768m
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./keycloak/realm-graphrag.json:/opt/keycloak/data/import/realm-graphrag.json:ro
+      - ./keycloak/start.sh:/opt/graphrag/start.sh:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8180}:8080"   # admin console, host only
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
     security_opt:
       - no-new-privileges:true
     logging: *logging

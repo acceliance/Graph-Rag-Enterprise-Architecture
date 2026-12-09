@@ -136,7 +136,7 @@ if ((V AUTH_COOKIE_SECURE 'true') -eq 'true') {
 }
 
 # wslc starts no oauth2-proxy and the edge below runs standalone: the federated
-# modes need docker compose (office365 / google) or Azure Container Apps (azure).
+# modes need docker compose (office365 / google / keycloak) or Azure Container Apps (azure).
 if ((V AUTH_MODE 'standalone') -ne 'standalone') {
     Fail "AUTH_MODE=$(V AUTH_MODE) needs docker compose (scripts/up.ps1), not wslc. Set AUTH_MODE=standalone to use this script."
 }

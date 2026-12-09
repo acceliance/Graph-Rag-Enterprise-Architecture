@@ -18,6 +18,14 @@ server {
 
     # >= GRAPHRAG_MAX_UPLOAD_MB, with headroom for multipart overhead
     client_max_body_size 60m;
+    client_max_body_size 60m;
+    # office365 / google / keycloak: the sign-in session cookie carries the
+    # identity provider's tokens, several KB - above nginx's default buffers
+    # (else "upstream sent too big header", 502 right after signing in).
+    large_client_header_buffers 4 32k;
+    proxy_buffer_size       128k;
+    proxy_buffers           4 256k;
+    proxy_busy_buffers_size 256k;
 
     location / {
         proxy_pass         http://127.0.0.1:8080;
