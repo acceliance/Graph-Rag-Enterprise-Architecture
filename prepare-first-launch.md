@@ -153,3 +153,17 @@ Your environment is ready when:
 - [ ] `.\wslc-up.ps1` ends with `Graph-RAG is up` and http://localhost:8080 opens in your browser
 
 During the session, Acceliance loads the model (`model\enterprise-architecture-model.json`) and the sample documents (`samples\source-docs\`) with you, then shows how the answers come from the model and cite the documents.
+
+## Note: set your AI API keys
+
+The application calls AI models with **your own API keys**. Set them before the session, otherwise nothing can be extracted from the documents or answered.
+
+1. Sign in on http://localhost:8080, then open **Administration ▸ AI settings**.
+2. Under **Connections (API keys)**, add one connection per key: pick the **Provider**, give it a **Name**, paste the **API key**, click **Test**, then **Add**.
+3. Under **Slots**, choose a connection and a model for each of the three slots: **Chat (agent)**, **Extraction** and **Embeddings**. Each slot must show **ready**.
+
+> **Anthropic has no embeddings model.** An Anthropic key can serve the **Chat** and **Extraction** slots, but not **Embeddings**. For the Embeddings slot you also need an **OpenAI** or a **Voyage AI** key.
+
+In the example below, an OpenAI connection serves Chat and Embeddings, and an Anthropic connection serves Extraction.
+
+![Administration ▸ AI settings: two connections (OpenAI and Anthropic) and the three slots](docs/images/ai-settings.png)
