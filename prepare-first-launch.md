@@ -1,0 +1,155 @@
+# Prepare your first launch
+
+Before the onboarding session with Acceliance, check your own Windows environment with the commands below. In that session, Acceliance helps you load the **model** and the **documents**, and shows you how model-based RAG answers questions from them. That session goes faster when every check below already passes.
+
+Run each command in **Windows PowerShell**, one at a time. Under each command, *Expected* says what a correct result looks like. If a result differs, the *If not* line says what to do. Labels may appear in your Windows language (for example `Version WSL :` in French).
+
+Time needed: about 15 minutes, plus the first image download.
+
+## 1. Machine
+
+Check the memory available to the application.
+
+```powershell
+# Total memory of this computer, in GB
+[math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+```
+
+*Expected:* `16` or more. 8 GB is enough for a small pilot (about 1 000 documents).
+
+## 2. WSL 3 (runs the containers)
+
+The application runs in WSL containers, started with the `wslc` command. `wslc` ships with WSL 3.
+
+```powershell
+# WSL version: the first line must start with 3
+wsl --version
+```
+
+*Expected:* a first line such as `WSL version: 3.0.5.0`. Any version 3.0.1 or later works.
+*If not:* run `wsl --update`, then `wsl --shutdown`, and check again. If `wsl` is not found, run `wsl --install` and restart Windows.
+
+```powershell
+# The container command that ships with WSL 3
+wslc --version
+```
+
+*Expected:* `wslc 3.0.5.0` or similar.
+*If not:* run `wsl --shutdown`, then try again.
+
+```powershell
+# The container engine answers
+wslc container list
+```
+
+*Expected:* a header line (`CONTAINER ID   IMAGE   ...`) and no error. The list can be empty.
+
+## 3. Git
+
+```powershell
+# Git for Windows is installed
+git --version
+```
+
+*Expected:* `git version 2.45` or later.
+*If not:* install it, then open a **new** PowerShell window:
+
+```powershell
+winget install --id Git.Git -e --source winget
+```
+
+## 4. Get the application
+
+Pick the folder that will hold the application, then clone it. The `core.longpaths` option is required: some model files have very long paths.
+
+```powershell
+# Clone the repository (first time only)
+git clone -c core.longpaths=true https://github.com/acceliance/Graph-Rag-Enterprise-Architecture
+cd Graph-Rag-Enterprise-Architecture
+```
+
+*Expected:* `Cloning into 'Graph-Rag-Enterprise-Architecture'...` and no `Filename too long` error.
+*Already cloned?* Go into the folder and run `git pull` instead.
+
+```powershell
+# You are in the right folder
+Test-Path .\.env.example, .\wslc-up.ps1, .\model\enterprise-architecture-model.json
+```
+
+*Expected:* `True` three times.
+
+## 5. Settings file (`.env`)
+
+`.env` holds your settings and the two database secrets. Create it once; never share or commit it.
+
+```powershell
+# Create .env from .env.example with two random secrets (skip if .env already exists)
+if (-not (Test-Path .env)) {
+  (Get-Content .env.example -Raw -Encoding UTF8) `
+    -replace '(?m)^NEO4J_PASSWORD=.*$', "NEO4J_PASSWORD=$([guid]::NewGuid().ToString('N'))" `
+    -replace '(?m)^QDRANT_API_KEY=.*$', "QDRANT_API_KEY=$([guid]::NewGuid().ToString('N'))" |
+    Set-Content .env -Encoding UTF8 -NoNewline
+}
+```
+
+```powershell
+# Both secrets are filled in (shows the length only, not the value)
+Select-String .env -Pattern '^(NEO4J_PASSWORD|QDRANT_API_KEY)=(.*)$' | ForEach-Object { "$($_.Matches.Groups[1].Value): $($_.Matches.Groups[2].Value.Length) characters" }
+```
+
+*Expected:* `NEO4J_PASSWORD: 32 characters` and `QDRANT_API_KEY: 32 characters`.
+
+## 6. Network and port
+
+```powershell
+# The application images can be downloaded (public, no login)
+Test-NetConnection registry-1.docker.io -Port 443 -InformationLevel Quiet
+```
+
+*Expected:* `True`.
+*If not:* your network or proxy blocks Docker Hub. `wslc` does not use the Windows proxy settings, so tell Acceliance before the session.
+
+```powershell
+# Port 8080 is free for the web page
+Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue
+```
+
+*Expected:* no output.
+*If not:* another program uses port 8080 (often a Docker Desktop stack). Stop it, or start the application on another port in step 7 with `.\wslc-up.ps1 -Port 8090`.
+
+## 7. Start and stop
+
+```powershell
+# Start the four containers (the first start downloads the images: a few minutes)
+.\wslc-up.ps1
+```
+
+*Expected:* the last lines read `Graph-RAG is up:  http://localhost:8080` and `Started: graphrag-qdrant, graphrag-neo4j, graphrag-api, graphrag-web`.
+*If not:* the red message says what failed and which `wslc container logs ...` command shows the details.
+
+```powershell
+# All four containers are running
+wslc container list
+```
+
+*Expected:* `graphrag-qdrant`, `graphrag-neo4j`, `graphrag-api` and `graphrag-web`, all running.
+
+Then **open your browser on http://localhost:8080** (or the port you chose). The first visit shows the screen to create the administrator account: you can create it now, or keep it for the session with Acceliance.
+
+```powershell
+# Stop the application when you are done (your data is kept)
+.\wslc-down.ps1
+```
+
+*Expected:* `==> Stopped: graphrag-web, graphrag-api, ...` with the four containers. Start again later with `.\wslc-up.ps1`.
+
+## Ready for the session
+
+Your environment is ready when:
+
+- [ ] WSL is version 3 and `wslc container list` answers
+- [ ] Git works and the repository is cloned
+- [ ] `.env` exists with both secrets filled in
+- [ ] `.\wslc-up.ps1` ends with `Graph-RAG is up` and http://localhost:8080 opens in your browser
+
+During the session, Acceliance loads the model (`model\enterprise-architecture-model.json`) and the sample documents (`samples\source-docs\`) with you, then shows how the answers come from the model and cite the documents.
