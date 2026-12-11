@@ -156,7 +156,7 @@ During the session, Acceliance loads the model (`model\enterprise-architecture-m
 
 ## Note: set your AI API keys
 
-The application calls AI models with **your own API keys**. Set them before the session, otherwise nothing can be extracted from the documents or answered.
+The application calls AI models with **your own API keys**. Set them before the session, otherwise nothing can be extracted from the documents or answered. For sensitive documents, you can use self-hosted models instead of API keys: see *Option: a self-hosted AI model for full sovereignty* below.
 
 1. Sign in on http://localhost:8080, then open **Administration ▸ AI settings**.
 2. Under **Connections (API keys)**, add one connection per key: pick the **Provider**, give it a **Name**, paste the **API key**, click **Test**, then **Add**.
@@ -167,3 +167,24 @@ The application calls AI models with **your own API keys**. Set them before the 
 In the example below, an OpenAI connection serves Chat and Embeddings, and an Anthropic connection serves Extraction.
 
 ![Administration ▸ AI settings: two connections (OpenAI and Anthropic) and the three slots](docs/images/ai-settings.png)
+
+## Option: a self-hosted AI model for full sovereignty
+
+With a cloud provider (OpenAI, Anthropic, Voyage AI), the text of your PDFs and the questions you ask are sent to that provider to be read, indexed and answered. For **sensitive documents**, you can run the AI models yourself instead, on a server you control or on this computer. Then **no document, question or answer leaves your network**: the PDFs, the graph (Neo4j), the vectors (Qdrant) and the AI models all stay on your infrastructure.
+
+The application works with any **OpenAI-compatible server**, such as Ollama, vLLM or Open WebUI.
+
+1. Install the server and load one model for each slot, for example:
+
+   | Slot | Example model |
+   |---|---|
+   | Chat (agent) | `qwen3.5:9b` |
+   | Extraction | `qwen2.5:7b-instruct` |
+   | Embeddings | `bge-m3` |
+
+2. In **Administration ▸ AI settings**, add an **on-premises** connection: enter the server's address instead of an API key, and the **context window** the model was loaded with. Click **Test**, then **Add**.
+3. Under **Slots**, choose that connection for **all three slots**: Chat, Extraction **and** Embeddings. Full sovereignty holds only if no slot uses a cloud provider.
+
+> **Server on this same computer?** The application runs inside containers, where `localhost` is the container itself, not Windows. Use the address `host.wslc.internal` instead, for example `http://host.wslc.internal:11434/v1` for Ollama. If **Test** fails, make the server listen on all addresses (for Ollama: set `OLLAMA_HOST=0.0.0.0`, then restart Ollama).
+
+A self-hosted model needs a GPU to run at a useful speed, and extracting a large corpus takes longer than with a cloud provider. Choose the embedding model before the session: the model you load in the session is bound to it, and changing it later means indexing every document again. Tell Acceliance before the session if you plan to use a self-hosted model.
