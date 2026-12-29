@@ -2,7 +2,7 @@
 
 [![Maintained by Acceliance](https://img.shields.io/badge/maintained%20by-Acceliance-0072C6)](https://github.com/acceliance)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-success)](LICENSE)
-[![Last commit](https://img.shields.io/github/last-commit/acceliance/Graph-Rag-Enterprise-Archicturecture?label=last%20commit)](https://github.com/acceliance/Graph-Rag-Enterprise-Archicturecture/commits/main)
+[![Last commit](https://img.shields.io/github/last-commit/acceliance/Graph-Rag-Enterprise-Architecture?label=last%20commit)](https://github.com/acceliance/Graph-Rag-Enterprise-Architecture/commits/main)
 [![Docker Hub](https://img.shields.io/badge/images-Docker%20Hub-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/repositories/acceliance)
 [![Neo4j](https://img.shields.io/badge/graph-Neo4j-4581C3?logo=neo4j&logoColor=white)](https://neo4j.com/)
 [![Qdrant](https://img.shields.io/badge/vectors-Qdrant-DC244C)](https://qdrant.tech/)
