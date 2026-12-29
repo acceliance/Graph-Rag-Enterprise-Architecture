@@ -48,7 +48,7 @@ choose, and the documents listed: you will see the two Orvanne Group documents i
 | Docker Desktop (Windows, macOS) or Docker Engine 24+ with Compose v2 (Linux) | On Windows without Docker Desktop, WSL 3.0.1+ with `wslc` also works: see [`DEPLOY.md` §2a](../../DEPLOY.md#2a-windows-without-docker-desktop-wsl-containers-wslc) |
 | 8 GB RAM, 2 vCPU | Enough for the sample documents |
 | An AI provider | **Either** an OpenAI key (covers all three roles), **or** an Anthropic key for chat and extraction plus OpenAI or an on-premises server for embeddings, **or** an on-premises OpenAI-compatible server (Ollama, vLLM, Open WebUI). Anthropic serves no embedding model |
-| This repository | `git clone https://github.com/acceliance/Graph-Rag-Enterprise-Archicturecture.git` |
+| This repository | `git clone https://github.com/acceliance/Graph-Rag-Enterprise-Architecture.git` |
 
 ---
 

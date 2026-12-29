@@ -3,7 +3,7 @@
 JSON Schema for every file format this deployment kit's users create, upload or read.
 This folder, including this README, is synced verbatim from `graph-rag-application\Schemas`
 (the source of truth) by `Sync-SchemasToDeployKit.ps1` into `Graph-Rag-Deploy\schemas` and
-`Graph-Rag-Enterprise-Archicturecture\schemas`; the script also copies the schemas into the
+`Graph-Rag-Enterprise-Architecture\schemas`; the script also copies the schemas into the
 API image. Edit files there, not in a synced copy; a re-sync overwrites any local change.
 Relative links below resolve in the `Graph-Rag-Deploy` layout.
 
